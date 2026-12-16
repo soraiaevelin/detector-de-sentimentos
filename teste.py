@@ -1,7 +1,7 @@
+
 import streamlit as st
 import cv2
 import numpy as np
-import time
 
 from deepface import DeepFace
 from streamlit_webrtc import webrtc_streamer, VideoProcessorBase
@@ -10,7 +10,7 @@ from collections import Counter
 from threading import Lock
 
 # =====================================
-# CONFIGURAÇÃO DA PÁGINA
+# CONFIGURAÇÃO
 # =====================================
 
 st.set_page_config(
@@ -20,26 +20,27 @@ st.set_page_config(
 )
 
 # =====================================
-# MENSAGENS DAS EXPRESSÕES
+# MENSAGENS
 # =====================================
 
 mensagens = {
-    "happy": "😊 Que bom! Continue espalhando energia positiva!",
-    "sad": "💙 Está tudo bem não estar bem. Cuide de você!",
+    "happy": "😊 Existem momentos tão bonitos que tudo o que podemos fazer é agradecer por estar vivendo!",
+    "sad": "💙 Está tudo bem não estar bem todos os dias. Até o coração precisa de tempo para se recuperar!",
     "angry": "🧘 Vamos com calma!",
     "surprise": "😲 Parece que algo inesperado aconteceu!",
-    "fear": "💪 Um passo de cada vez!",
+    "fear": "💪 O futuro pode assustar, mas você não precisa enfrentar todos os seus amanhãs hoje!",
     "disgust": "🤔 Parece que algo não agradou!",
-    "neutral": "😐 Expressão classificada como neutra."
+    "neutral": "😐 A vida não precisa ser uma sucessão de grandes acontecimentos. Às vezes, um dia tranquilo já é uma bênção."
 }
 
 # =====================================
-# PROCESSAMENTO DA WEBCAM
+# PROCESSAMENTO FACIAL
 # =====================================
 
 class AnalisadorFacial(VideoProcessorBase):
 
     def __init__(self):
+
         self.contador_frames = 0
         self.intervalo_frames = 15
 
@@ -48,20 +49,19 @@ class AnalisadorFacial(VideoProcessorBase):
         self.regiao = None
 
         self.historico = []
+
         self.lock = Lock()
 
     def recv(self, frame):
 
-        # Converter quadro da webcam
         imagem = frame.to_ndarray(format="bgr24")
 
         self.contador_frames += 1
 
-        # Analisar a cada 15 quadros
         if self.contador_frames % self.intervalo_frames == 0:
 
             try:
-                # Converter BGR para RGB
+
                 imagem_rgb = cv2.cvtColor(
                     imagem,
                     cv2.COLOR_BGR2RGB
@@ -79,35 +79,34 @@ class AnalisadorFacial(VideoProcessorBase):
                     resultado = resultado[0]
 
                 emocao = resultado["dominant_emotion"]
-
                 confianca = resultado["emotion"][emocao]
-
                 regiao = resultado.get("region", {})
 
                 with self.lock:
+
                     self.emocao = emocao
                     self.confianca = confianca
                     self.regiao = regiao
 
                     self.historico.append(emocao)
-
-                    # Limitar histórico para evitar crescimento excessivo
                     self.historico = self.historico[-300:]
 
             except Exception:
 
                 with self.lock:
+
                     self.emocao = "Rosto não identificado"
                     self.confianca = 0.0
                     self.regiao = None
 
-        # Recuperar os resultados
+        # Recuperar informações
         with self.lock:
+
             emocao_atual = self.emocao
             confianca_atual = self.confianca
             regiao_atual = self.regiao
 
-        # Desenhar retângulo no rosto
+        # Desenhar rosto
         if isinstance(regiao_atual, dict) and regiao_atual:
 
             x = regiao_atual.get("x", 0)
@@ -116,6 +115,7 @@ class AnalisadorFacial(VideoProcessorBase):
             h = regiao_atual.get("h", 0)
 
             if w > 0 and h > 0:
+
                 cv2.rectangle(
                     imagem,
                     (x, y),
@@ -124,12 +124,10 @@ class AnalisadorFacial(VideoProcessorBase):
                     2
                 )
 
-        # Exibir expressão na imagem
-        texto = emocao_atual.upper()
-
+        # Mostrar expressão
         cv2.putText(
             imagem,
-            texto,
+            emocao_atual.upper(),
             (20, 35),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.8,
@@ -152,8 +150,9 @@ class AnalisadorFacial(VideoProcessorBase):
             format="bgr24"
         )
 
+
 # =====================================
-# INTERFACE STREAMLIT
+# CABEÇALHO
 # =====================================
 
 st.title("😊 Análise de Expressões Faciais")
@@ -172,67 +171,156 @@ st.info(
     "na imagem, não uma confirmação do sentimento real da pessoa."
 )
 
+
 # =====================================
-# WEBCAM
+# CRIAR AS TRÊS COLUNAS
 # =====================================
 
-st.subheader("📷 Câmera em tempo real")
-
-webrtc_ctx = webrtc_streamer(
-    key="analise-facial",
-    video_processor_factory=AnalisadorFacial,
-    media_stream_constraints={
-        "video": True,
-        "audio": False
-    },
-    video_html_attrs={
-        "width": 480,
-        "height":360,
-        "controls":True,
-
-    },
-    async_processing=True
+col_camera, col_mensagem, col_grafico = st.columns(
+    [1.2, 1, 1],
+    gap="medium"
 )
 
+
 # =====================================
-# RESULTADOS
+# COLUNA 1 - CÂMERA
+# =====================================
+
+with col_camera:
+
+    st.subheader("📷 Câmera em tempo real")
+
+    # Webcam criada uma única vez fora do fragmento
+    webrtc_ctx = webrtc_streamer(
+        key="analise-facial",
+
+        video_processor_factory=AnalisadorFacial,
+
+        media_stream_constraints={
+            "video": True,
+            "audio": False
+        },
+
+        # Preservada a configuração original
+        video_html_attrs={
+            "width": 480,
+            "height": 360,
+            "controls": True
+        },
+
+        async_processing=True
+    )
+
+
+# =====================================
+# ESPAÇOS PARA OS RESULTADOS
+# =====================================
+
+with col_mensagem:
+    mensagem_area = st.empty()
+
+with col_grafico:
+    grafico_area = st.empty()
+
+
+# =====================================
+# ATUALIZAÇÃO DOS RESULTADOS
 # =====================================
 
 @st.fragment(run_every=1)
-def mostrar_resultados():
-    if webrtc_ctx.state.playing:
-        processador = webrtc_ctx.video_processor
+def atualizar_resultados():
 
-        if processador is None:
-            return
+    processador = webrtc_ctx.video_processor
+
+    emocao = "Aguardando rosto..."
+    confianca = 0.0
+    historico = []
+
+    if webrtc_ctx.state.playing and processador is not None:
 
         with processador.lock:
+
             emocao = processador.emocao
             confianca = processador.confianca
             historico = processador.historico.copy()
 
-        st.success("Webcam ativada!")
-        st.subheader("Expressão identificada")
+    # =================================
+    # COLUNA 2 - MENSAGEM
+    # =================================
 
-        if emocao in mensagens:
-            st.metric(
-                "Expressão predominante",
-                emocao.upper(),
-                f"{confianca:.1f}% de confiança"
+    with mensagem_area.container():
+
+        st.subheader("💬 Mensagem")
+
+        if webrtc_ctx.state.playing:
+
+            if emocao in mensagens:
+
+                st.metric(
+                    "Expressão predominante",
+                    emocao.upper(),
+                    f"{confianca:.1f}% de confiança"
+                )
+
+                st.info(mensagens[emocao])
+
+            else:
+
+                st.warning(emocao)
+
+        else:
+
+            st.warning(
+                "Aguardando identificação de um rosto..."
             )
 
-            # Exibir frase correspondente
-            st.info(mensagens[emocao])
+            st.info(
+                "Clique em START para ativar a webcam."
+            )
 
-        # Histórico das expressões
-        if historico:
-            st.subheader("Distribuição das expressões")
-            contagem = Counter(historico)
-            st.bar_chart(contagem)
+    # =================================
+    # COLUNA 3 - GRÁFICO
+    # =================================
 
-    else:
-        st.warning("Aguardando identificação de um rosto...")
-        st.info("Clique em START para ativar a webcam.")
+    with grafico_area.container():
+
+        st.subheader("📊 Gráfico de expressões")
+
+        if webrtc_ctx.state.playing:
+
+            if historico:
+
+                contagem = Counter(historico)
+
+                dados = {
+                    expressao: contagem.get(expressao, 0)
+                    for expressao in mensagens
+                }
+
+                st.bar_chart(
+                    dados,
+                    height=350
+                )
+
+                st.caption(
+                    f"Total de análises: {len(historico)}"
+                )
+
+            else:
+
+                st.info(
+                    "Aguardando dados para gerar o gráfico."
+                )
+
+        else:
+
+            st.info(
+                "O gráfico será exibido após ativar a câmera."
+            )
 
 
-mostrar_resultados()
+# =====================================
+# EXECUTAR ATUALIZAÇÃO
+# =====================================
+
+atualizar_resultados()
